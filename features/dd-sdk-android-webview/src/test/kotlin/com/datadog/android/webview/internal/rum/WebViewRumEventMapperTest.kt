@@ -6,7 +6,6 @@
 
 package com.datadog.android.webview.internal.rum
 
-import com.datadog.android.api.context.UserInfo
 import com.datadog.android.rum.model.ActionEvent
 import com.datadog.android.rum.model.ErrorEvent
 import com.datadog.android.rum.model.LongTaskEvent
@@ -56,8 +55,8 @@ internal class WebViewRumEventMapperTest {
     @StringForgery
     lateinit var fakeResolvedNativeViewId: String
 
-    @Forgery
-    lateinit var fakeUserInfo: UserInfo
+    @StringForgery
+    lateinit var fakeAnonymousId: String
 
     lateinit var fakeTags: Map<String, String>
 
@@ -87,7 +86,7 @@ internal class WebViewRumEventMapperTest {
             fakeRumContext,
             fakeServerTimeOffset,
             true,
-            fakeUserInfo
+            fakeAnonymousId
         )
 
         // Then
@@ -112,7 +111,7 @@ internal class WebViewRumEventMapperTest {
             fakeRumContext,
             fakeServerTimeOffset,
             true,
-            fakeUserInfo
+            fakeAnonymousId
         )
 
         // Then
@@ -137,7 +136,7 @@ internal class WebViewRumEventMapperTest {
             fakeRumContext,
             fakeServerTimeOffset,
             true,
-            fakeUserInfo
+            fakeAnonymousId
         )
 
         // Then
@@ -162,7 +161,7 @@ internal class WebViewRumEventMapperTest {
             fakeRumContext,
             fakeServerTimeOffset,
             true,
-            fakeUserInfo
+            fakeAnonymousId
         )
 
         // Then
@@ -187,7 +186,7 @@ internal class WebViewRumEventMapperTest {
             fakeRumContext,
             fakeServerTimeOffset,
             true,
-            fakeUserInfo
+            fakeAnonymousId
         )
 
         // Then
@@ -215,7 +214,7 @@ internal class WebViewRumEventMapperTest {
             fakeRumContext,
             fakeServerTimeOffset,
             true,
-            fakeUserInfo
+            fakeAnonymousId
         )
 
         // Then
@@ -250,7 +249,7 @@ internal class WebViewRumEventMapperTest {
             null,
             fakeServerTimeOffset,
             true,
-            fakeUserInfo
+            fakeAnonymousId
         )
 
         // Then
@@ -280,7 +279,6 @@ internal class WebViewRumEventMapperTest {
         )
         assertThat(container.getAsJsonObject(WebViewRumEventMapper.VIEW_KEY_NAME))
             .hasField(WebViewRumEventMapper.ID_KEY_NAME, fakeResolvedNativeViewId)
-        assertUserInfo(mappedEvent)
     }
 
     @Test
@@ -297,7 +295,7 @@ internal class WebViewRumEventMapperTest {
             null,
             fakeServerTimeOffset,
             true,
-            fakeUserInfo
+            fakeAnonymousId
         )
 
         // Then
@@ -319,7 +317,44 @@ internal class WebViewRumEventMapperTest {
             WebViewRumEventMapper.SOURCE_VALUE
         )
         assertThat(container).doesNotHaveField(WebViewRumEventMapper.VIEW_KEY_NAME)
-        assertUserInfo(mappedEvent)
+    }
+
+    @Test
+    fun `M add anonymous id and preserve web usr fields W mapEvent() { event already has usr }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeViewEvent = forge.getForgery<ViewEvent>()
+        val fakeRumJsonObject = fakeViewEvent.toJson().asJsonObject
+        val webUsrId = forge.anAlphabeticalString()
+        val webUsrName = forge.anAlphabeticalString()
+        val webUsrEmail = forge.aStringMatching("[a-z]+@[a-z]+\\.[a-z]+")
+        val existingUsr = JsonObject().apply {
+            addProperty("id", webUsrId)
+            addProperty("name", webUsrName)
+            addProperty("email", webUsrEmail)
+        }
+        fakeRumJsonObject.add(WebViewRumEventMapper.USR_KEY_NAME, existingUsr)
+        whenever(mockNativeRumViewsCache.resolveLastParentIdForBrowserEvent(fakeViewEvent.date))
+            .thenReturn(fakeResolvedNativeViewId)
+
+        // When
+        val mappedEvent = testedWebViewRumEventMapper.mapEvent(
+            fakeRumJsonObject,
+            fakeRumContext,
+            fakeServerTimeOffset,
+            true,
+            fakeAnonymousId
+        )
+
+        // Then
+        val usr = mappedEvent.getAsJsonObject(WebViewRumEventMapper.USR_KEY_NAME)
+        // Web fields preserved
+        assertThat(usr).hasField("id", webUsrId)
+        assertThat(usr).hasField("name", webUsrName)
+        assertThat(usr).hasField("email", webUsrEmail)
+        // Native anonymous_id added
+        assertThat(usr).hasField("anonymous_id", fakeAnonymousId)
     }
 
     private fun assertMappedEvent(
@@ -353,12 +388,5 @@ internal class WebViewRumEventMapperTest {
         )
         assertThat(container.getAsJsonObject(WebViewRumEventMapper.VIEW_KEY_NAME))
             .hasField(WebViewRumEventMapper.ID_KEY_NAME, fakeResolvedNativeViewId)
-        assertUserInfo(mappedEvent)
-    }
-
-    private fun assertUserInfo(mappedEvent: JsonObject) {
-        val usr = mappedEvent.getAsJsonObject(WebViewRumEventMapper.USR_KEY_NAME)
-        val expectedUsr = fakeUserInfo.toJson().asJsonObject
-        assertThat(usr).usingRecursiveComparison().isEqualTo(expectedUsr)
     }
 }
