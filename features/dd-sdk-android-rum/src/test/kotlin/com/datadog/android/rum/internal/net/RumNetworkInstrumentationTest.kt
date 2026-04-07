@@ -126,7 +126,8 @@ internal class RumNetworkInstrumentationTest {
             sdkInstanceName = null,
             networkInstrumentationName = fakeNetworkInstrumentationName,
             rumResourceAttributesProvider = mockRumResourceAttributesProvider,
-            libraryType = fakeLibraryType
+            libraryType = fakeLibraryType,
+            resourceHeadersExtractor = null
         )
     }
 
@@ -693,7 +694,8 @@ internal class RumNetworkInstrumentationTest {
             sdkInstanceName = null,
             networkInstrumentationName = fakeNetworkInstrumentationName,
             rumResourceAttributesProvider = mockRumResourceAttributesProvider,
-            libraryType = fakeLibraryType
+            libraryType = fakeLibraryType,
+            resourceHeadersExtractor = null
         )
 
         // When

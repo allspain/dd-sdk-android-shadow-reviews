@@ -194,6 +194,7 @@ open class DatadogInterceptor internal constructor(
 
     // region Internal
 
+    @WorkerThread
     private fun handleResponse(
         sdkCore: FeatureSdkCore,
         request: Request,
@@ -229,7 +230,7 @@ open class DatadogInterceptor internal constructor(
         val resourceHeaderAttributes = resourceHeadersExtractor?.let {
             _RumInternalProxy.toResourceAttributes(
                 extractor = it,
-                requestHeaders = request.headers.toMultimap(),
+                requestHeaders = response.request.headers.toMultimap(),
                 responseHeaders = response.headers.toMultimap(),
                 internalLogger = sdkCore.internalLogger
             )
