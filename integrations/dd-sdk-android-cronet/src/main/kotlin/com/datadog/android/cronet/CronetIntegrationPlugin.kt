@@ -14,7 +14,7 @@ import com.datadog.android.rum.configuration.RumNetworkInstrumentationConfigurat
 import com.datadog.android.trace.ApmNetworkInstrumentationConfiguration
 import com.datadog.android.trace.ApmNetworkTracingScope
 import com.datadog.android.trace.ExperimentalTraceApi
-import com.datadog.android.trace.internal.DatadogTracingToolkit
+import com.datadog.android.trace.internal._TraceInternalProxy
 import org.chromium.net.CronetEngine
 import java.util.concurrent.Executor
 import java.util.concurrent.SynchronousQueue
@@ -79,7 +79,7 @@ class CronetIntegrationPlugin internal constructor(
         val apmInstrumentation = apmInstrumentationConfiguration
             ?.takeUnless { it.isHeaderPropagationOnly() }
             ?.let { configuration ->
-                DatadogTracingToolkit.createApmNetworkInstrumentation(
+                _TraceInternalProxy.createApmNetworkInstrumentation(
                     CRONET_NETWORK_INSTRUMENTATION_NAME,
                     configuration
                 )
@@ -89,7 +89,7 @@ class CronetIntegrationPlugin internal constructor(
             apmInstrumentationConfiguration
                 ?.copy()
                 ?.let { configuration ->
-                    DatadogTracingToolkit.createApmNetworkInstrumentation(
+                    _TraceInternalProxy.createApmNetworkInstrumentation(
                         CRONET_NETWORK_INSTRUMENTATION_NAME,
                         configuration
                             .setHeaderPropagationOnly()
