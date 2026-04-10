@@ -34,7 +34,6 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
-import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -237,7 +236,7 @@ class RumFirstDrawTimeReporterHandleImplTest {
         createHandle()
 
         // Then
-        verify(windowCallbackRegistry, never()).addListener(any(), any())
+        verifyNoInteractions(windowCallbackRegistry)
     }
 
     // endregion
