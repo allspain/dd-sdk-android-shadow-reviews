@@ -267,6 +267,16 @@ internal class RumSessionScopeTest {
     }
 
     @Test
+    fun `M use full session sample rate W init() { getSampleRate returns null }`() {
+        // Given
+        whenever(mockSessionSampler.getSampleRate()).thenReturn(null)
+        initializeTestedScope(withMockChildScope = false)
+
+        // Then
+        assertThat(testedScope.sessionSampleRate).isEqualTo(RumContext.FULL_SESSION_SAMPLE_RATE)
+    }
+
+    @Test
     fun `M delegate events to child scope W handleViewEvent() {TRACKED}`(
         forge: Forge
     ) {
@@ -476,6 +486,47 @@ internal class RumSessionScopeTest {
         assertThat(context.sessionStartReason).isEqualTo(RumSessionScope.StartReason.USER_APP_LAUNCH)
         assertThat(context.applicationId).isEqualTo(fakeParentContext.applicationId)
         assertThat(context.viewId).isEqualTo(fakeParentContext.viewId)
+    }
+
+    @Test
+    fun `M keep session sample rate stable W getRumContext() {sampler rate changes mid-session}`(
+        forge: Forge
+    ) {
+        // Given
+        // The scope field initializer consumes the first getSampleRate() call (irrelevant to the
+        // snapshot). The second call, inside renewSession(), is the one that gets snapshotted.
+        val fakeSessionRate = forge.aFloat(min = 0f, max = 100f)
+        val fakeLaterRate = forge.aFloat(min = 0f, max = 100f)
+        whenever(mockSessionSampler.getSampleRate()).thenReturn(RumContext.FULL_SESSION_SAMPLE_RATE, fakeSessionRate)
+        whenever(mockSessionSampler.sample(any())).thenReturn(true)
+        initializeTestedScope()
+
+        // When
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val firstContext = testedScope.getRumContext()
+        whenever(mockSessionSampler.getSampleRate()).thenReturn(fakeLaterRate)
+        val secondContext = testedScope.getRumContext()
+
+        // Then — both contexts must report the rate snapshotted at session creation, not the changed rate
+        assertThat(firstContext.sessionSampleRate).isEqualTo(fakeSessionRate)
+        assertThat(secondContext.sessionSampleRate).isEqualTo(fakeSessionRate)
+    }
+
+    @Test
+    fun `M use full session sample rate W getRumContext() {getSampleRate returns null on renewSession}`(
+        forge: Forge
+    ) {
+        // Given
+        whenever(mockSessionSampler.getSampleRate()).thenReturn(null)
+        whenever(mockSessionSampler.sample(any())).thenReturn(true)
+        initializeTestedScope()
+
+        // When
+        testedScope.handleEvent(forge.startViewEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val context = testedScope.getRumContext()
+
+        // Then
+        assertThat(context.sessionSampleRate).isEqualTo(RumContext.FULL_SESSION_SAMPLE_RATE)
     }
 
     @Test

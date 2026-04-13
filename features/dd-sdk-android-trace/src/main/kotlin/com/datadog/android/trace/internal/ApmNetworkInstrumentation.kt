@@ -31,6 +31,7 @@ import com.datadog.android.trace.internal.net.RequestTracingState
 import com.datadog.android.trace.internal.net.TracerProvider
 import com.datadog.android.trace.internal.net.applyPriority
 import com.datadog.android.trace.internal.net.buildSpan
+import com.datadog.android.trace.internal.net.effectiveSampleRate
 import com.datadog.android.trace.internal.net.finishRumAware
 import com.datadog.android.trace.internal.net.sample
 import java.net.HttpURLConnection
@@ -143,7 +144,7 @@ class ApmNetworkInstrumentation internal constructor(
         return RequestTracingState(
             span = span,
             isSampled = isSampled,
-            sampleRate = traceSampler.getSampleRate(),
+            sampleRate = traceSampler.effectiveSampleRate(span),
             tracedRequestInfoBuilder = tracedRequestInfoBuilder
         )
     }
