@@ -318,6 +318,41 @@ internal class WebViewLogEventConsumerTest {
         }
     }
 
+    @Test
+    fun `M add anonymous id and preserve web usr fields W consume { event already has usr }`(
+        forge: Forge
+    ) {
+        // Given
+        val webUsrId = forge.anAlphabeticalString()
+        val webUsrName = forge.anAlphabeticalString()
+        val webUsrEmail = forge.aStringMatching("[a-z]+@[a-z]+\\.[a-z]+")
+        val existingUsr = JsonObject().apply {
+            addProperty("id", webUsrId)
+            addProperty("name", webUsrName)
+            addProperty("email", webUsrEmail)
+        }
+        fakeWebLogEvent.add(WebViewLogEventConsumer.USR_KEY_NAME, existingUsr)
+
+        // When
+        testedConsumer.consume(
+            fakeWebLogEvent to WebViewLogEventConsumer.USER_LOG_EVENT_TYPE
+        )
+
+        // Then
+        argumentCaptor<JsonObject> {
+            verify(mockUserLogsWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            val usr = firstValue.getAsJsonObject(WebViewLogEventConsumer.USR_KEY_NAME)
+            // Web fields preserved
+            assertThat(usr).hasField("id", webUsrId)
+            assertThat(usr).hasField("name", webUsrName)
+            assertThat(usr).hasField("email", webUsrEmail)
+            // Native anonymous_id added
+            fakeDatadogContext.userInfo.anonymousId?.let {
+                assertThat(usr).hasField("anonymous_id", it)
+            }
+        }
+    }
+
     // endregion
 
     // region Internal
