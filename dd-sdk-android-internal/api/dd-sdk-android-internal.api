@@ -314,6 +314,11 @@ public final class com/datadog/android/internal/sampling/DeterministicSamplingKt
 	public static final fun computeSamplingDecision-2TYgG_w (FJ)Z
 }
 
+public final class com/datadog/android/internal/sampling/SessionSamplingIdProvider {
+	public static final field INSTANCE Lcom/datadog/android/internal/sampling/SessionSamplingIdProvider;
+	public final fun provideId-I7RO_PI (Ljava/lang/String;)J
+}
+
 public abstract interface class com/datadog/android/internal/system/BuildSdkVersionProvider {
 	public static final field Companion Lcom/datadog/android/internal/system/BuildSdkVersionProvider$Companion;
 	public abstract fun getVersion ()I

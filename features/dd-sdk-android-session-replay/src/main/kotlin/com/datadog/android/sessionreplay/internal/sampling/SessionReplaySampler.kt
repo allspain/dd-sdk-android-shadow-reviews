@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.internal.sampling
 
 import com.datadog.android.core.sampling.DeterministicSampler
+import com.datadog.android.internal.sampling.SessionSamplingIdProvider
 
 /**
  * A [DeterministicSampler] for Session Replay, keyed on the RUM session ID.

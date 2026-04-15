@@ -165,6 +165,8 @@ sealed class com.datadog.android.internal.profiling.ProfilerStopEvent
 data class com.datadog.android.internal.profiling.TTIDRumContext
   constructor(String, String, String, String?, String?, String?)
 fun computeSamplingDecision(Float, ULong): Boolean
+object com.datadog.android.internal.sampling.SessionSamplingIdProvider
+  fun provideId(String): ULong
 interface com.datadog.android.internal.system.BuildSdkVersionProvider
   val version: Int
   val isAtLeastN: Boolean
