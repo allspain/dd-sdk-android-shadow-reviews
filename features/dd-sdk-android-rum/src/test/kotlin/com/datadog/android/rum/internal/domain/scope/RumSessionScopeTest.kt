@@ -1294,7 +1294,8 @@ internal class RumSessionScopeTest {
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
                 RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                    testedScope.getRumContext().sessionId
+                    testedScope.getRumContext().sessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.secondValue).isEqualTo(
@@ -1303,7 +1304,8 @@ internal class RumSessionScopeTest {
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
                 RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                    testedScope.getRumContext().sessionId
+                    testedScope.getRumContext().sessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
     }
@@ -1339,7 +1341,8 @@ internal class RumSessionScopeTest {
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
                 RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                    testedScope.getRumContext().sessionId
+                    testedScope.getRumContext().sessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.secondValue).isEqualTo(
@@ -1348,7 +1351,8 @@ internal class RumSessionScopeTest {
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
                 RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                    testedScope.getRumContext().sessionId
+                    testedScope.getRumContext().sessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
     }
@@ -1377,7 +1381,8 @@ internal class RumSessionScopeTest {
                 RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
-                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to firstSessionId
+                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to firstSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.secondValue).isEqualTo(
@@ -1385,7 +1390,8 @@ internal class RumSessionScopeTest {
                 RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
-                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId
+                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
     }
@@ -1415,7 +1421,8 @@ internal class RumSessionScopeTest {
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
                 RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                    firstSessionId
+                    firstSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.secondValue).isEqualTo(
@@ -1424,7 +1431,8 @@ internal class RumSessionScopeTest {
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
                 RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                    secondSessionId
+                    secondSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
     }
@@ -1455,7 +1463,8 @@ internal class RumSessionScopeTest {
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
                 RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                    firstSessionId
+                    firstSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.secondValue).isEqualTo(
@@ -1464,7 +1473,8 @@ internal class RumSessionScopeTest {
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
                 RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                    secondSessionId
+                    secondSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.thirdValue).isEqualTo(
@@ -1473,7 +1483,8 @@ internal class RumSessionScopeTest {
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
                 RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                    secondSessionId
+                    secondSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
     }
@@ -1504,7 +1515,8 @@ internal class RumSessionScopeTest {
                 RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
-                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to firstSessionId
+                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to firstSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.secondValue).isEqualTo(
@@ -1512,8 +1524,8 @@ internal class RumSessionScopeTest {
                 RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
-                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId
-
+                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
     }
@@ -1544,7 +1556,8 @@ internal class RumSessionScopeTest {
                 RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
-                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to firstSessionId
+                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to firstSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.secondValue).isEqualTo(
@@ -1552,7 +1565,8 @@ internal class RumSessionScopeTest {
                 RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
-                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId
+                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
     }
@@ -1584,7 +1598,8 @@ internal class RumSessionScopeTest {
                 RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
-                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to firstSessionId
+                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to firstSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.secondValue).isEqualTo(
@@ -1592,7 +1607,8 @@ internal class RumSessionScopeTest {
                 RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
-                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId
+                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
         assertThat(argumentCaptor.thirdValue).isEqualTo(
@@ -1600,7 +1616,8 @@ internal class RumSessionScopeTest {
                 RumSessionScope.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                     RumSessionScope.RUM_SESSION_RENEWED_BUS_MESSAGE,
                 RumSessionScope.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
-                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId
+                RumSessionScope.RUM_SESSION_ID_BUS_MESSAGE_KEY to secondSessionId,
+                RumSessionScope.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to testedScope.sessionSampleRate
             )
         )
     }

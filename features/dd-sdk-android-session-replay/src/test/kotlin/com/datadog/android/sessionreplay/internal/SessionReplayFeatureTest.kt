@@ -11,7 +11,6 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureContextUpdateReceiver
 import com.datadog.android.api.feature.FeatureSdkCore
-import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.sessionreplay.NoOpSessionReplayInternalCallback
 import com.datadog.android.sessionreplay.SessionReplayConfiguration
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
@@ -29,7 +28,6 @@ import com.datadog.tools.unit.extensions.config.TestConfiguration
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
-import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -92,18 +90,18 @@ internal class SessionReplayFeatureTest {
     @Mock
     lateinit var mockExecutorService: ExecutorService
 
-    @Mock
-    lateinit var mockSampler: Sampler<Unit>
-
     private lateinit var fakeSessionId: String
 
-    private var fakeSampleRate: Float? = null
+    private var fakeSampleRate: Float = 75f
+
+    private fun sampledInSessionId(sessionId: String): String {
+        return sessionId.replaceAfterLast("-", "000000000000")
+    }
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        fakeSampleRate = forge.aNullable { aFloat() }
-        whenever(mockSampler.getSampleRate()).thenReturn(fakeSampleRate)
-        fakeSessionId = UUID.randomUUID().toString()
+        fakeSampleRate = forge.aFloat(min = 1f, max = 100f)
+        fakeSessionId = forge.getForgery<UUID>().toString()
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
         whenever(mockSdkCore.timeProvider) doReturn mock()
         whenever(mockSdkCore.createSingleThreadExecutorService(any())) doReturn mockExecutorService
@@ -116,7 +114,7 @@ internal class SessionReplayFeatureTest {
             imagePrivacy = fakeConfiguration.imagePrivacy,
             startRecordingImmediately = true,
             touchPrivacy = fakeConfiguration.touchPrivacy,
-            rateBasedSampler = mockSampler
+            configuredSampleRate = fakeSampleRate
         ) { _, _, _, _, _ -> mockRecorder }
     }
 
@@ -223,7 +221,7 @@ internal class SessionReplayFeatureTest {
             imagePrivacy = fakeConfiguration.imagePrivacy,
             startRecordingImmediately = true,
             touchPrivacy = fakeConfiguration.touchPrivacy,
-            rateBasedSampler = mockSampler
+            configuredSampleRate = fakeSampleRate
         ) { _, _, _, _, _ -> mockRecorder }
 
         // When
@@ -484,7 +482,7 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M startRecording W rum session updated { keep, sampled in }`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(true)
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
         testedFeature.onInitialize(appContext.mockInstance)
         testedFeature.stopRecording()
         val rumSessionUpdateBusMessage = mapOf(
@@ -492,7 +490,8 @@ internal class SessionReplayFeatureTest {
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
 
         // When
@@ -509,7 +508,6 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M doNothing W rum session updated { keep, sessionId is null }`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(true)
         testedFeature.onInitialize(appContext.mockInstance)
         testedFeature.stopRecording()
         val rumSessionUpdateBusMessage = mapOf(
@@ -530,7 +528,6 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M do nothing W rum session updated { keep false, sampled in }`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(true)
         testedFeature.onInitialize(appContext.mockInstance)
         testedFeature.stopRecording()
         val rumSessionUpdateBusMessage = mapOf(
@@ -538,7 +535,8 @@ internal class SessionReplayFeatureTest {
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 false,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
 
         // When
@@ -557,7 +555,7 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M only startRecording once W rum session updated { same session Id }`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(true)
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
         testedFeature.onInitialize(appContext.mockInstance)
         val rumSessionUpdateBusMessage1 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -565,7 +563,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId
+                fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         val rumSessionUpdateBusMessage2 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -573,7 +572,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 false,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId
+                fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
 
         // When
@@ -591,7 +591,6 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M do nothing W rum session updated { keep true, sampled out }`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(false)
         testedFeature.onInitialize(appContext.mockInstance)
         testedFeature.stopRecording()
         val rumSessionUpdateBusMessage = mapOf(
@@ -599,7 +598,8 @@ internal class SessionReplayFeatureTest {
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to 0f
         )
 
         // When
@@ -619,7 +619,7 @@ internal class SessionReplayFeatureTest {
     fun `M stopRecording W rum session updated { keep false, sample in }`() {
         // Given
         val fakeSessionId2 = UUID.randomUUID().toString()
-        whenever(mockSampler.sample(any())).thenReturn(true)
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
         testedFeature.onInitialize(appContext.mockInstance)
         val rumSessionUpdateBusMessage1 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -627,7 +627,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId
+                fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         val rumSessionUpdateBusMessage2 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -635,7 +636,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 false,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId2
+                fakeSessionId2,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
 
         // When
@@ -660,21 +662,23 @@ internal class SessionReplayFeatureTest {
     fun `M stopRecording W rum session updated { keep true, sample out }`() {
         // Given
         val fakeSessionId2 = UUID.randomUUID().toString()
-        whenever(mockSampler.sample(any())).thenReturn(true).thenReturn(false)
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
         testedFeature.onInitialize(appContext.mockInstance)
         val rumSessionUpdateBusMessage1 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         val rumSessionUpdateBusMessage2 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId2
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId2,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to 0f
         )
 
         // When
@@ -699,7 +703,7 @@ internal class SessionReplayFeatureTest {
     fun `M stopRecording W rum session updated { keep false, sample out }`() {
         // Given
         val fakeSessionId2 = UUID.randomUUID().toString()
-        whenever(mockSampler.sample(any())).thenReturn(true).thenReturn(false)
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
         testedFeature.onInitialize(appContext.mockInstance)
         val rumSessionUpdateBusMessage1 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -707,7 +711,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId
+                fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         val rumSessionUpdateBusMessage2 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -715,7 +720,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 false,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId2
+                fakeSessionId2,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to 0f
         )
 
         // When
@@ -739,13 +745,13 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M log warning W rum session updated before initialization { keep true, sample in }`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(true)
         val rumSessionUpdateBusMessage = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
 
         // When
@@ -763,13 +769,13 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M log warning W rum session updated before initialization { keep true, sample out }`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(false)
         val rumSessionUpdateBusMessage = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to 0f
         )
 
         // When
@@ -787,13 +793,13 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M log warning W rum session updated before initialization { keep false, sample in }`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(true)
         val rumSessionUpdateBusMessage = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 false,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
 
         // When
@@ -811,13 +817,13 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M log warning W rum session updated before initialization { keep false, sample out }`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(false)
         val rumSessionUpdateBusMessage = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 false,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to 0f
         )
 
         // When
@@ -837,8 +843,8 @@ internal class SessionReplayFeatureTest {
         @Forgery fakeUUID2: UUID
     ) {
         // Given
-        val fakeSessionId2 = fakeUUID2.toString()
-        whenever(mockSampler.sample(any())).thenReturn(true)
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
+        val fakeSessionId2 = sampledInSessionId(fakeUUID2.toString())
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
@@ -847,7 +853,7 @@ internal class SessionReplayFeatureTest {
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
             startRecordingImmediately = true,
-            rateBasedSampler = mockSampler
+            configuredSampleRate = fakeSampleRate
         ) { _, _, _, _, _ -> mockRecorder }
         testedFeature.onInitialize(appContext.mockInstance)
         val rumSessionUpdateBusMessage1 = mapOf(
@@ -856,7 +862,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId
+                fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         val rumSessionUpdateBusMessage2 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -864,7 +871,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId2
+                fakeSessionId2,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
 
         // When
@@ -887,9 +895,9 @@ internal class SessionReplayFeatureTest {
         @Forgery fakeUUID4: UUID
     ) {
         // Given
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
         val fakeSessionId3 = fakeUUID3.toString()
-        val fakeSessionId4 = fakeUUID4.toString()
-        whenever(mockSampler.sample(any())).thenReturn(true)
+        val fakeSessionId4 = sampledInSessionId(fakeUUID4.toString())
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
             customEndpointUrl = fakeConfiguration.customEndpointUrl,
@@ -898,7 +906,7 @@ internal class SessionReplayFeatureTest {
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
             startRecordingImmediately = false,
-            rateBasedSampler = mockSampler
+            configuredSampleRate = fakeSampleRate
         ) { _, _, _, _, _ -> mockRecorder }
         testedFeature.onInitialize(appContext.mockInstance)
         val rumSessionUpdateBusMessage1 = mapOf(
@@ -907,7 +915,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId
+                fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         val rumSessionUpdateBusMessage2 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -915,7 +924,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId
+                fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         val rumSessionUpdateBusMessage3 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -923,7 +933,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 false,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId3
+                fakeSessionId3,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         val rumSessionUpdateBusMessage4 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
@@ -931,7 +942,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
             SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to
-                fakeSessionId4
+                fakeSessionId4,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
 
         // When
@@ -955,20 +967,22 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M start recording W rum session is initialized after first message`() {
         // Given
-        whenever(mockSampler.sample(any())).thenReturn(true)
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
         val rumSessionUpdateBusMessage1 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         val rumSessionUpdateBusMessage2 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to
                 true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
 
         // When
@@ -1163,14 +1177,18 @@ internal class SessionReplayFeatureTest {
     ) {
         // Given
         val fakeContext = mock<Application>()
+        val fakeEventSessionId = if (scenario.sampleInSession) {
+            sampledInSessionId(fakeSessionId)
+        } else {
+            fakeSessionId
+        }
         val event = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to scenario.keepSession,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeEventSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to if (scenario.sampleInSession) 100f else 0f
         )
-
-        whenever(mockSampler.sample(any())).thenReturn(scenario.sampleInSession)
 
         // When
         testedFeature = SessionReplayFeature(
@@ -1181,7 +1199,7 @@ internal class SessionReplayFeatureTest {
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
             startRecordingImmediately = scenario.startRecordingImmediately,
-            rateBasedSampler = mockSampler
+            configuredSampleRate = fakeSampleRate
         ) { _, _, _, _, _ -> mockRecorder }
         testedFeature.onInitialize(fakeContext)
         testedFeature.onReceive(event)
@@ -1203,14 +1221,14 @@ internal class SessionReplayFeatureTest {
         @Mock fakeContext: Application
     ) {
         // Given
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
         val event = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
-        whenever(mockSampler.sample(any())).thenReturn(true)
-
         // When
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
@@ -1220,7 +1238,7 @@ internal class SessionReplayFeatureTest {
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
             startRecordingImmediately = true,
-            rateBasedSampler = mockSampler
+            configuredSampleRate = fakeSampleRate
         ) { _, _, _, _, _ -> mockRecorder }
         testedFeature.onInitialize(fakeContext)
         testedFeature.onReceive(event)
@@ -1235,14 +1253,14 @@ internal class SessionReplayFeatureTest {
         @Mock fakeContext: Application
     ) {
         // Given
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
         val event = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
-        whenever(mockSampler.sample(any())).thenReturn(true)
-
         // When
         testedFeature = SessionReplayFeature(
             sdkCore = mockSdkCore,
@@ -1252,7 +1270,7 @@ internal class SessionReplayFeatureTest {
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
             startRecordingImmediately = false,
-            rateBasedSampler = mockSampler
+            configuredSampleRate = fakeSampleRate
         ) { _, _, _, _, _ -> mockRecorder }
         testedFeature.onInitialize(fakeContext)
         testedFeature.manuallyStartRecording()
@@ -1265,17 +1283,17 @@ internal class SessionReplayFeatureTest {
     @Test
     fun `M call stopRecorders W manuallyStopRecording { if already recording }`(
         @Mock fakeContext: Application,
-        @StringForgery fakeSessionId: String
+        @Forgery fakeSessionId: UUID
     ) {
         // Given
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId.toString())
         val event = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSampledInSessionId,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
-
-        whenever(mockSampler.sample(any())).thenReturn(true)
 
         // When
         testedFeature = SessionReplayFeature(
@@ -1286,7 +1304,7 @@ internal class SessionReplayFeatureTest {
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
             startRecordingImmediately = true,
-            rateBasedSampler = mockSampler
+            configuredSampleRate = fakeSampleRate
         ) { _, _, _, _, _ -> mockRecorder }
         testedFeature.onInitialize(fakeContext)
         testedFeature.onReceive(event)
@@ -1305,14 +1323,15 @@ internal class SessionReplayFeatureTest {
         @Forgery fakeUUID3: UUID
     ) {
         // Given
+        val fakeSessionId1 = sampledInSessionId(fakeUUID1.toString())
+        val fakeSessionId3 = sampledInSessionId(fakeUUID3.toString())
         val event1 = mapOf(
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeUUID1.toString()
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId1,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
-
-        whenever(mockSampler.sample(any())).thenReturn(true)
 
         // When
         testedFeature = SessionReplayFeature(
@@ -1323,7 +1342,7 @@ internal class SessionReplayFeatureTest {
             imagePrivacy = fakeConfiguration.imagePrivacy,
             touchPrivacy = fakeConfiguration.touchPrivacy,
             startRecordingImmediately = true,
-            rateBasedSampler = mockSampler
+            configuredSampleRate = fakeSampleRate
         ) { _, _, _, _, _ -> mockRecorder }
         testedFeature.onInitialize(fakeContext)
         testedFeature.onReceive(event1)
@@ -1333,7 +1352,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to false,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeUUID2.toString()
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeUUID2.toString(),
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         testedFeature.onReceive(event2)
 
@@ -1342,7 +1362,8 @@ internal class SessionReplayFeatureTest {
             SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
                 SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
             SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
-            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeUUID3.toString()
+            SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId3,
+            SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to fakeSampleRate
         )
         testedFeature.onReceive(event3)
 
@@ -1355,6 +1376,84 @@ internal class SessionReplayFeatureTest {
     }
 
     // endregion
+
+    @Test
+    fun `M startRecording W rum session updated { keep, sampled in, sessionSampleRate provided }`() {
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
+        testedFeature.onInitialize(appContext.mockInstance)
+        testedFeature.onReceive(
+            mapOf(
+                SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
+                    SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
+                SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
+                SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSampledInSessionId,
+                SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to 100f
+            )
+        )
+
+        verify(mockRecorder).resumeRecorders()
+    }
+
+    @Test
+    fun `M startRecording W rum session updated { keep, sampled in, sessionSampleRate missing }`() {
+        val fakeSampledInSessionId = sampledInSessionId(fakeSessionId)
+        testedFeature.onInitialize(appContext.mockInstance)
+        testedFeature.onReceive(
+            mapOf(
+                SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
+                    SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
+                SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
+                SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSampledInSessionId
+                // no RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY — falls back to configuredSampleRate
+            )
+        )
+
+        verify(mockRecorder).resumeRecorders()
+    }
+
+    @Test
+    fun `M stopRecording W rum session updated { keep, sessionSampleRate changes between sessions }`(
+        @Forgery fakeUUID1: UUID,
+        @Forgery fakeUUID2: UUID
+    ) {
+        val fakeSessionId1 = fakeUUID1.toString()
+        val fakeSessionId2 = fakeUUID2.toString()
+        testedFeature = SessionReplayFeature(
+            sdkCore = mockSdkCore,
+            customEndpointUrl = fakeConfiguration.customEndpointUrl,
+            privacy = fakeConfiguration.privacy,
+            textAndInputPrivacy = fakeConfiguration.textAndInputPrivacy,
+            imagePrivacy = fakeConfiguration.imagePrivacy,
+            startRecordingImmediately = true,
+            touchPrivacy = fakeConfiguration.touchPrivacy,
+            configuredSampleRate = 100f
+        ) { _, _, _, _, _ -> mockRecorder }
+
+        testedFeature.onInitialize(appContext.mockInstance)
+        testedFeature.onReceive(
+            mapOf(
+                SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
+                    SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
+                SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
+                SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId1,
+                SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to 100f
+            )
+        )
+        testedFeature.onReceive(
+            mapOf(
+                SessionReplayFeature.SESSION_REPLAY_BUS_MESSAGE_TYPE_KEY to
+                    SessionReplayFeature.RUM_SESSION_RENEWED_BUS_MESSAGE,
+                SessionReplayFeature.RUM_KEEP_SESSION_BUS_MESSAGE_KEY to true,
+                SessionReplayFeature.RUM_SESSION_ID_BUS_MESSAGE_KEY to fakeSessionId2,
+                SessionReplayFeature.RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY to 0f
+            )
+        )
+
+        inOrder(mockRecorder) {
+            verify(mockRecorder).resumeRecorders()
+            verify(mockRecorder).stopRecorders()
+        }
+    }
 
     internal data class SessionRecordingScenario(
         val startRecordingImmediately: Boolean,
