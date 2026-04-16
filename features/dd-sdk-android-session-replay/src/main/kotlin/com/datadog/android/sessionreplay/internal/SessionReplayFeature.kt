@@ -16,8 +16,6 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
-import com.datadog.android.core.sampling.RateBasedSampler
-import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.MapperTypeWrapper
 import com.datadog.android.sessionreplay.SessionReplayInternalCallback
@@ -31,6 +29,7 @@ import com.datadog.android.sessionreplay.internal.recorder.Recorder
 import com.datadog.android.sessionreplay.internal.resources.ResourceDataStoreManager
 import com.datadog.android.sessionreplay.internal.resources.ResourceHashesEntryDeserializer
 import com.datadog.android.sessionreplay.internal.resources.ResourceHashesEntrySerializer
+import com.datadog.android.sessionreplay.internal.sampling.SessionReplaySampler
 import com.datadog.android.sessionreplay.internal.storage.NoOpRecordWriter
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.storage.SessionReplayRecordWriter
@@ -51,7 +50,7 @@ internal class SessionReplayFeature(
     internal val textAndInputPrivacy: TextAndInputPrivacy,
     internal val touchPrivacy: TouchPrivacy,
     internal val imagePrivacy: ImagePrivacy,
-    private val rateBasedSampler: Sampler<Unit>,
+    private val configuredSampleRate: Float,
     private val startRecordingImmediately: Boolean,
     private val recorderProvider: RecorderProvider
 ) : StorageBackedFeature, FeatureEventReceiver {
@@ -81,7 +80,7 @@ internal class SessionReplayFeature(
         textAndInputPrivacy,
         touchPrivacy,
         imagePrivacy,
-        RateBasedSampler(sampleRate),
+        configuredSampleRate = sampleRate,
         startRecordingImmediately,
         DefaultRecorderProvider(
             sdkCore,
@@ -156,7 +155,7 @@ internal class SessionReplayFeature(
         // useContextThread = false, because the read will be on the same caller thread (in a WebViewTracking) during
         // the SDK initialization, so we don't want to block there.
         sdkCore.updateFeatureContext(Feature.SESSION_REPLAY_FEATURE_NAME, useContextThread = false) {
-            it[SESSION_REPLAY_SAMPLE_RATE_KEY] = rateBasedSampler.getSampleRate()?.toLong()
+            it[SESSION_REPLAY_SAMPLE_RATE_KEY] = configuredSampleRate.toLong()
             it[SESSION_REPLAY_START_IMMEDIATE_RECORDING_KEY] = startRecordingImmediately
             it[SESSION_REPLAY_TOUCH_PRIVACY_KEY] = touchPrivacy.toString().lowercase(Locale.US)
             it[SESSION_REPLAY_IMAGE_PRIVACY_KEY] = imagePrivacy.toString().lowercase(Locale.US)
@@ -232,7 +231,7 @@ internal class SessionReplayFeature(
                 ?.let { sessionData ->
                     val alreadySeenSession = currentRumSessionId.get() == sessionData.sessionId
                     if (shouldHandleSession(alreadySeenSession)) {
-                        applySampling(alreadySeenSession)
+                        applySampling(alreadySeenSession, sessionData)
                         modifyShouldRecordState(sessionData)
                         handleRecording(sessionData)
                     }
@@ -253,7 +252,8 @@ internal class SessionReplayFeature(
 
     private data class SessionData(
         val keepSession: Boolean,
-        val sessionId: String
+        val sessionId: String,
+        val sessionSampleRate: Float?
     )
 
     private fun parseSessionMetadata(sessionMetadata: Map<*, *>): SessionData? {
@@ -265,16 +265,21 @@ internal class SessionReplayFeature(
             return null
         }
 
-        return SessionData(keepSession, sessionId)
+        val sessionSampleRate = sessionMetadata[RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY] as? Float
+
+        return SessionData(keepSession, sessionId, sessionSampleRate)
     }
 
     private fun shouldHandleSession(alreadySeenSession: Boolean): Boolean {
         return !alreadySeenSession || userIntentToRecordChanged.get()
     }
 
-    private fun applySampling(alreadySeenSession: Boolean) {
+    private fun applySampling(alreadySeenSession: Boolean, sessionData: SessionData) {
         if (!alreadySeenSession) {
-            isSessionSampledIn.set(rateBasedSampler.sample(Unit))
+            isSessionSampledIn.set(
+                SessionReplaySampler(configuredSampleRate, sessionData.sessionSampleRate)
+                    .sample(sessionData.sessionId)
+            )
         }
     }
 
@@ -432,6 +437,7 @@ internal class SessionReplayFeature(
         const val RUM_SESSION_RENEWED_BUS_MESSAGE = "rum_session_renewed"
         const val RUM_KEEP_SESSION_BUS_MESSAGE_KEY = "keepSession"
         const val RUM_SESSION_ID_BUS_MESSAGE_KEY = "sessionId"
+        internal const val RUM_SESSION_SAMPLE_RATE_BUS_MESSAGE_KEY = "sessionSampleRate"
         internal const val SESSION_REPLAY_SAMPLE_RATE_KEY = "session_replay_sample_rate"
         internal const val SESSION_REPLAY_TEXT_AND_INPUT_PRIVACY_KEY = "session_replay_text_and_input_privacy"
         internal const val SESSION_REPLAY_IMAGE_PRIVACY_KEY = "session_replay_image_privacy"
