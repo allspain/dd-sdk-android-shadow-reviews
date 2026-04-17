@@ -8,6 +8,7 @@ package com.datadog.android.trace.internal
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
+import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.instrumentation.network.HttpRequestInfo
 import com.datadog.android.api.instrumentation.network.HttpRequestInfoBuilder
 import com.datadog.android.api.instrumentation.network.HttpResponseInfo
@@ -32,10 +33,12 @@ import com.datadog.android.trace.internal.net.RequestTracingState
 import com.datadog.android.trace.internal.net.TracerProvider
 import com.datadog.android.trace.internal.net.applyPriority
 import com.datadog.android.trace.internal.net.buildSpan
+import com.datadog.android.trace.internal.net.effectiveSampleRate
 import com.datadog.android.trace.internal.net.finishRumAware
 import com.datadog.android.trace.internal.net.sample
 import java.net.HttpURLConnection
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * For internal usage only.
@@ -56,6 +59,11 @@ import java.util.Locale
  * @param localFirstPartyHostHeaderTypeResolver resolver for determining header types for first-party hosts.
  * @param networkingLibraryName the name identifying the network instrumentation (e.g., "OkHttp", "Cronet").
  * @param networkTracingScope Tracing scope for the instrumentation. See [ApmNetworkTracingScope] enum for more details.
+ * @param sessionSampleRateRef optional [AtomicReference] that [TracingFeature] will keep
+ *        up-to-date with the latest RUM session sample rate. When the SDK core resolves,
+ *        this ref is sent to [TracingFeature] via `sendEvent` so that it is updated whenever
+ *        the RUM context changes. The corresponding [DeterministicTraceSampler] reads from
+ *        this ref on every request (volatile read, no locking).
  */
 @Suppress("LongParameterList")
 @InternalApi
@@ -70,9 +78,11 @@ class ApmNetworkInstrumentation internal constructor(
     internal val tracedRequestListener: NetworkTracedRequestListener,
     internal val localFirstPartyHostHeaderTypeResolver: DefaultFirstPartyHostHeaderTypeResolver,
     private val networkingLibraryName: String,
-    val networkTracingScope: ApmNetworkTracingScope = ApmNetworkTracingScope.ALL
+    val networkTracingScope: ApmNetworkTracingScope = ApmNetworkTracingScope.ALL,
+    internal val sessionSampleRateRef: AtomicReference<Float>? = null
 ) {
     private val rumContextPropagator = RumContextPropagator { internalSdkCore }
+
     private val internalSdkCore: InternalSdkCore?
         get() = sdkCoreReference.get() as? InternalSdkCore
 
@@ -87,6 +97,10 @@ class ApmNetworkInstrumentation internal constructor(
             sdkCore.internalLogger.logToUser(InternalLogger.Level.WARN, onlyOnce = true) {
                 WARNING_TRACING_NO_HOSTS.format(Locale.US, networkingLibraryName)
             }
+        }
+        sessionSampleRateRef?.let { ref ->
+            sdkCore.getFeature(Feature.TRACING_FEATURE_NAME)
+                ?.sendEvent(SessionSampleRateRegistrationEvent(ref))
         }
     }
 
@@ -128,7 +142,7 @@ class ApmNetworkInstrumentation internal constructor(
         }
 
         val span = tracer.buildSpan(request, networkingLibraryName, traceOrigin)
-        val isSampled = span.isSampled(request)
+        val isSampled = span.extractRumContext(rumContextPropagator, block = true).sample(request, traceSampler)
         if (span.isRootSpan) {
             span.applyPriority(isSampled, traceSampler)
         }
@@ -148,7 +162,7 @@ class ApmNetworkInstrumentation internal constructor(
         return RequestTracingState(
             span = span,
             isSampled = isSampled,
-            sampleRate = traceSampler.getSampleRate(),
+            sampleRate = traceSampler.effectiveSampleRate(span),
             requestInfoBuilder = tracedRequestInfoBuilder
         )
     }
@@ -217,10 +231,6 @@ class ApmNetworkInstrumentation internal constructor(
             messageBuilder
         )
     }
-
-    private fun DatadogSpan.isSampled(request: HttpRequestInfo): Boolean =
-        extractRumContext(rumContextPropagator, block = true)
-            .sample(request, traceSampler)
 
     private fun RequestTracingState.onRequestIntercepted(
         response: HttpResponseInfo?,
