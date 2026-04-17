@@ -99,11 +99,7 @@ public abstract class IdGenerationStrategy {
     private final SecureRandom secureRandom;
 
     private static ThrowingSupplier<SecureRandom> getSecureRandomSupplier() {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        return SecureRandom::getInstanceStrong;
-      }else{
-        return SecureRandom::new;
-      }
+      return SecureRandom::new;
     }
 
     SRandom(boolean traceId128BitGenerationEnabled) {
