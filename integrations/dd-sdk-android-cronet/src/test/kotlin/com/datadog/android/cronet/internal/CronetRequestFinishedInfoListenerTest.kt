@@ -54,6 +54,9 @@ internal class CronetRequestFinishedInfoListenerTest {
     @Mock
     private lateinit var mockResponseInfo: UrlResponseInfo
 
+    @Mock
+    private lateinit var mockRequestInfo: HttpRequestInfo
+
     @Forgery
     private lateinit var fakeRequestInfo: HttpRequestInfo
 
@@ -136,7 +139,7 @@ internal class CronetRequestFinishedInfoListenerTest {
         // Then
         verify(mockRumNetworkInstrumentation).stopResource(
             requestInfo = fakeRequestInfo,
-            responseInfo = CronetHttpResponseInfo(mockResponseInfo)
+            responseInfo = CronetHttpResponseInfo(mockResponseInfo, mockRequestInfo)
         )
     }
 
