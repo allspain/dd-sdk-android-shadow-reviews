@@ -15,9 +15,12 @@ import androidx.compose.foundation.selection.SelectableElement
 import androidx.compose.foundation.selection.ToggleableElement
 import androidx.compose.foundation.selection.TriStateToggleableElement
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.node.LayoutNode
+import androidx.compose.ui.node.LayoutNodeLayoutDelegate
+import androidx.compose.ui.node.NodeCoordinator
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsModifier
@@ -46,11 +49,15 @@ import org.mockito.ArgumentMatchers.isA
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.same
+import org.mockito.kotlin.spy
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -66,7 +73,7 @@ import java.util.stream.Stream
 @MockitoSettings(strictness = Strictness.LENIENT)
 class LayoutNodeUtilsTest {
 
-    private val testedLayoutNodeUtils = LayoutNodeUtils()
+    private val testedLayoutNodeUtils = spy(LayoutNodeUtils())
 
     @Mock
     lateinit var mockSdkCore: FeatureSdkCore
@@ -218,6 +225,108 @@ class LayoutNodeUtilsTest {
 
     // endregion
 
+    // region Reflection Fallback State Machine
+
+    @Test
+    fun `M keep skipping reflection path W getLayoutNodeBoundsInWindow() {repeated, internal succeeds}`() {
+        // Given
+        val mockNode = mockLayoutNodeWithValidInternalPath()
+
+        // When
+        repeat(5) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
+
+        // Then
+        verify(testedLayoutNodeUtils, times(5)).getLayoutNodeBoundsInWindowInternal(mockNode)
+        verify(testedLayoutNodeUtils, never()).getLayoutNodeBoundsInWindowReflection(any<LayoutNode>())
+    }
+
+    @Test
+    fun `M use reflection path only W getLayoutNodeBoundsInWindow() {reflection already activated}`() {
+        // Given
+        testedLayoutNodeUtils.reflectionState().activated = true
+        val mockNode = mock<LayoutNode>()
+
+        // When
+        repeat(3) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
+
+        // Then
+        verify(testedLayoutNodeUtils, times(3)).getLayoutNodeBoundsInWindowReflection(mockNode)
+        verify(testedLayoutNodeUtils, never()).getLayoutNodeBoundsInWindowInternal(any<LayoutNode>())
+    }
+
+    @Test
+    fun `M activate reflection without giving up W getBoundsInWindow() {internal fails, reflection ok}`() {
+        // Given
+        // mock<LayoutNode>() returns null for layoutDelegate, so internal path fails with NPE
+        // swallowed by runSafe; reflection path then runs against the mock's JVM class
+        // (inherits LayoutNode accessors), so method lookup succeeds and gaveUp stays false.
+        val mockNode = mock<LayoutNode>()
+
+        // When
+        testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode)
+
+        // Then
+        val state = testedLayoutNodeUtils.reflectionState()
+        assertThat(state.activated).isTrue()
+        assertThat(state.gaveUp).isFalse()
+        assertThat(state.suffixByClassCache)
+            .containsKey(mockNode.javaClass)
+            .doesNotContainValue(null)
+    }
+
+    @Test
+    fun `M not grow suffix cache W getLayoutNodeBoundsInWindow() {repeated reflection calls}`() {
+        // Given
+        // Force reflection path so all three levels (LayoutNode, LayoutNodeLayoutDelegate,
+        // NodeCoordinator) are traversed and cached — the maximum cache size for this chain.
+        testedLayoutNodeUtils.reflectionState().activated = true
+        val mockNode = mockLayoutNodeWithValidInternalPath()
+        testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode)
+        val cache = testedLayoutNodeUtils.reflectionState().suffixByClassCache
+        val sizeAfterFirstCall = cache.size
+
+        // When
+        repeat(10) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
+
+        // Then
+        assertThat(sizeAfterFirstCall).isEqualTo(EXPECTED_REFLECTION_CHAIN_LENGTH)
+        assertThat(cache).hasSize(sizeAfterFirstCall)
+    }
+
+    @Test
+    fun `M set gaveUp to true W findMethod() {no method found}`(
+        @StringForgery fakePrefix: String
+    ) {
+        // Given
+        val reflectionState = LayoutNodeUtils.ReflectionState()
+
+        // When
+        val result = reflectionState.findMethod(Any::class.java, fakePrefix)
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(reflectionState.gaveUp).isTrue()
+    }
+
+    @Test
+    fun `M use internal path only W getLayoutNodeBoundsInWindow() {reflection gave up}`() {
+        // Given
+        testedLayoutNodeUtils.reflectionState().apply {
+            activated = true
+            gaveUp = true
+        }
+        val mockNode = mock<LayoutNode>()
+
+        // When
+        repeat(3) { testedLayoutNodeUtils.getLayoutNodeBoundsInWindow(mockNode) }
+
+        // Then
+        verify(testedLayoutNodeUtils, times(3)).getLayoutNodeBoundsInWindowInternal(mockNode)
+        verify(testedLayoutNodeUtils, never()).getLayoutNodeBoundsInWindowReflection(any<LayoutNode>())
+    }
+
+    // endregion
+
     // region Private
 
     private fun mockLayoutNodeWithModifiers(
@@ -242,6 +351,28 @@ class LayoutNodeUtilsTest {
 
         return mock<LayoutNode> {
             whenever(it.getModifierInfo()) doReturn modifierInfoList
+        }
+    }
+
+    private fun LayoutNodeUtils.reflectionState(): LayoutNodeUtils.ReflectionState =
+        getFieldValue("reflectionFallbackState")
+
+    private fun mockLayoutNodeWithValidInternalPath(): LayoutNode {
+        // Stub the full internal chain so that
+        // node.layoutDelegate.outerCoordinator.coordinates.boundsInWindow() returns a Rect.
+        // With parentLayoutCoordinates defaulting to null and localBoundingBoxOf returning
+        // Rect.Zero, boundsInWindow early-returns Rect.Zero without further chain access.
+        val mockLayoutCoordinates = mock<LayoutCoordinates> {
+            whenever(it.localBoundingBoxOf(any(), any())) doReturn Rect.Zero
+        }
+        val mockOuterCoordinator = mock<NodeCoordinator> {
+            whenever(it.coordinates) doReturn mockLayoutCoordinates
+        }
+        val mockLayoutDelegate = mock<LayoutNodeLayoutDelegate> {
+            whenever(it.outerCoordinator) doReturn mockOuterCoordinator
+        }
+        return mock<LayoutNode> {
+            whenever(it.layoutDelegate) doReturn mockLayoutDelegate
         }
     }
 
@@ -285,6 +416,9 @@ class LayoutNodeUtilsTest {
          * register the mocked SDK core with default name from [SdkCoreRegistry.DEFAULT_INSTANCE_NAME].
          */
         private const val DEFAULT_INSTANCE_NAME = "_dd.sdk_core.default"
+
+        // LayoutNode -> LayoutNodeLayoutDelegate -> NodeCoordinator
+        private const val EXPECTED_REFLECTION_CHAIN_LENGTH = 3
 
         @JvmStatic
         fun clickableModifierElements(): Stream<ModifierTestCase> = Stream.of(
