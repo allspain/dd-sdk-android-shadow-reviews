@@ -9,6 +9,7 @@
 package com.datadog.android.compose.internal.utils
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.node.LayoutNode
 import androidx.compose.ui.semantics.Role
@@ -22,10 +23,11 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.compose.DatadogSemanticsPropertyKey
 import com.datadog.android.rum.RumAttributes.ACTION_TARGET_ROLE
 import com.datadog.android.rum.RumAttributes.ACTION_TARGET_SELECTED
+import java.lang.reflect.Method
 
 internal class LayoutNodeUtils {
 
-    private var reflectionFallbackModeActivated = false
+    private val reflectionFallbackState = ReflectionState()
 
     @Suppress("NestedBlockDepth", "CyclomaticComplexMethod")
     fun resolveLayoutNode(node: LayoutNode): TargetNode? {
@@ -99,33 +101,40 @@ internal class LayoutNodeUtils {
         }
     }
 
-    fun getLayoutNodeBoundsInWindow(node: LayoutNode): Rect? = if (reflectionFallbackModeActivated) {
-        getLayoutNodeBoundsInWindowReflection(node)
-    } else {
-        getLayoutNodeBoundsInWindowInternal(node) ?: getLayoutNodeBoundsInWindowReflection(node)
+    fun getLayoutNodeBoundsInWindow(node: LayoutNode): Rect? = when {
+        !reflectionFallbackState.activated -> {
+            getLayoutNodeBoundsInWindowInternal(node) ?: getLayoutNodeBoundsInWindowReflection(node)
+        }
+
+        reflectionFallbackState.gaveUp -> {
+            getLayoutNodeBoundsInWindowInternal(node)
+        }
+
+        else -> {
+            getLayoutNodeBoundsInWindowReflection(node)
+        }
     }
 
-    private fun getLayoutNodeBoundsInWindowInternal(node: LayoutNode): Rect? = runSafe(
+    internal fun getLayoutNodeBoundsInWindowInternal(node: LayoutNode): Rect? = runSafe(
         "getLayoutNodeBoundsInWindow"
     ) { node.layoutDelegate.outerCoordinator.coordinates.boundsInWindow() }
 
-    private fun getLayoutNodeBoundsInWindowReflection(node: LayoutNode) = runSafe(
+    internal fun getLayoutNodeBoundsInWindowReflection(node: LayoutNode) = runSafe(
         "getLayoutNodeBoundsInWindow[reflection]"
     ) {
         // TODO RUM-13454 Update compose bom and remove this method
-        reflectionFallbackModeActivated = true
-        val coordinates = node.getMethod("getLayoutDelegate")
-            ?.getMethod("getOuterCoordinator")
-            ?.getMethod("getCoordinates")
-
-        @Suppress("UnsafeThirdPartyFunctionCall") // it's okay if exception will be thrown here
-        Class.forName("androidx.compose.ui.layout.LayoutCoordinatesKt")
-            .getMethod("boundsInWindow", Class.forName("androidx.compose.ui.layout.LayoutCoordinates"))
-            .invoke(null, coordinates) as? Rect
+        reflectionFallbackState.activated = true
+        val coordinates = node.invokeWithReflection("getLayoutDelegate")
+            ?.invokeWithReflection("getOuterCoordinator")
+            ?.invokeWithReflection("getCoordinates") as? LayoutCoordinates
+        coordinates?.boundsInWindow()
     }
 
-    private fun Any.getMethod(prefix: String): Any? {
-        return this.javaClass.methods.firstOrNull { it.name == prefix || it.name.startsWith("$prefix$") }
+    @Suppress("UnsafeThirdPartyFunctionCall") // runSafe in the caller swallows any Throwable
+    private fun Any.invokeWithReflection(prefix: String): Any? {
+        if (reflectionFallbackState.gaveUp) return null
+        return reflectionFallbackState
+            .findMethod(javaClass, prefix)
             ?.invoke(this)
     }
 
@@ -153,6 +162,36 @@ internal class LayoutNodeUtils {
         val customAttributes: Map<String, Any?> = mapOf()
     )
 
+    internal class ReflectionState {
+        // RUM-15813: Kotlin internal accessors in androidx.compose.ui are JVM-mangled with
+        // a module suffix (plain / "$ui" / "$ui_release"). The mangling is stable per class,
+        // but NOT necessarily the same across classes in the reflection chain: e.g. on Compose
+        // UI 1.10 LayoutNode.getLayoutDelegate$ui is mangled while LayoutNodeLayoutDelegate
+        // exposes getOuterCoordinator without a suffix. We therefore cache the resolved suffix
+        // per owner-class rather than once globally.
+        //
+        // State machine:
+        //   (activated=false, gaveUp=false) — initial; try internal then reflection.
+        //   (activated=true,  gaveUp=false) — reflection works on this build; skip internal.
+        //   (activated=true,  gaveUp=true)  — reflection is broken (some class in the chain
+        //                                     has no matching suffix, or a cached suffix
+        //                                     failed for a new prefix); fall back to internal
+        //                                     only, avoiding repeated NoSuchMethodException.
+        var activated: Boolean = false
+        var gaveUp: Boolean = false
+        val suffixByClassCache: MutableMap<Class<*>, String?> = mutableMapOf()
+
+        fun findMethod(key: Class<*>, prefix: String): Method? = suffixByClassCache
+            .resolveSuffix(key, prefix)
+            ?.let { suffix -> key.tryGetNoArgMethod("$prefix$suffix") }
+            .giveUpIfNull()
+
+        private fun <T> T?.giveUpIfNull(): T? {
+            if (this == null) gaveUp = true
+            return this
+        }
+    }
+
     companion object {
         private const val CLASS_NAME_CLICKABLE_ELEMENT =
             "androidx.compose.foundation.ClickableElement"
@@ -168,5 +207,30 @@ internal class LayoutNodeUtils {
             "androidx.compose.foundation.gestures.ScrollableElement"
         private const val CLASS_NAME_SELECTABLE_ELEMENT =
             "androidx.compose.foundation.selection.SelectableElement"
+
+        // Empty suffix covers public accessors; "$ui" and "$ui_release" cover Kotlin-internal
+        // accessors in the androidx.compose.ui module (the exact suffix depends on build
+        // configuration). Ordered by likelihood — public first, release build second.
+        private val KNOWN_INTERNAL_SUFFIXES = listOf("", "\$ui_release", "\$ui")
+
+        private fun MutableMap<Class<*>, String?>.resolveSuffix(key: Class<*>, prefix: String): String? {
+            return get(key) ?: run { key.resolveInternalSuffix(prefix).also { put(key, it) } }
+        }
+
+        private fun Class<*>.resolveInternalSuffix(prefix: String): String? {
+            for (suffix in KNOWN_INTERNAL_SUFFIXES) {
+                if (tryGetNoArgMethod("$prefix$suffix") != null) return suffix
+            }
+            return null
+        }
+
+        private fun Class<*>.tryGetNoArgMethod(name: String): Method? {
+            return try {
+                @Suppress("UnsafeThirdPartyFunctionCall") // NoSuchMethodException is expected here
+                getMethod(name)
+            } catch (@Suppress("SwallowedException") _: NoSuchMethodException) {
+                null
+            }
+        }
     }
 }
